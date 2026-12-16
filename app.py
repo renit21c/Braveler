@@ -1,4 +1,4 @@
-"""Braveler — eksplorasi wisata Bandung dengan katalog lokal."""
+"""Temukan destinasi dan susun rencana wisata di Bandung Raya sesuai minat, waktu, dan bujetmu."""
 import base64
 import csv
 import os
@@ -15,7 +15,7 @@ from core.chatbot import DEFAULT_MODEL, reply, trip_turn
 from core.retrieval import Index
 
 ASSETS = Path(__file__).resolve().parent / "assets"
-st.set_page_config(page_title="Braveler · Bandung", page_icon=":material/explore:", layout="wide")
+st.set_page_config(page_title="Braveler", page_icon=":material/explore:", layout="wide")
 
 
 def asset(filename):

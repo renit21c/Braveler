@@ -1,6 +1,6 @@
-# Braveler · Bandung Raya
+# Braveler
 
-Tahap 1–6 proyek UAS Sains Data. Streamlit dan Python 3.12 menangani antarmuka, pencarian lokal dan memori percakapan. Gemini melalui LangChain menyusun jawaban ketika API key tersedia.
+Temukan destinasi dan susun rencana wisata di Bandung Raya sesuai minat, waktu, dan bujetmu.
 
 ## Menjalankan di Windows
 
