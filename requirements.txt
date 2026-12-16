@@ -1,0 +1,5 @@
+streamlit==1.68.0
+scikit-learn==1.10.0
+langchain-core==1.9.5
+langchain-google-genai==4.6.0
+pydantic==2.14.4

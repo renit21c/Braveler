@@ -1,0 +1,15 @@
+origin_id,destination_id,mode,minutes,cost_idr,basis,assumption
+braga,kaa,Jalan kaki,15,0,per orang,Estimasi awal untuk simulasi tanpa berhenti
+kaa,braga,Jalan kaki,15,0,per orang,Estimasi awal untuk simulasi tanpa berhenti
+braga,sejarah,Jalan kaki,25,0,per orang,Estimasi awal untuk simulasi tanpa berhenti
+sejarah,braga,Jalan kaki,25,0,per orang,Estimasi awal untuk simulasi tanpa berhenti
+braga,asia,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+asia,kaa,Jalan kaki,5,0,per orang,Simulasi dua arah tanpa berhenti
+asia,alun,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+kaa,alun,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+kota,sejarah,Jalan kaki,5,0,per orang,Simulasi dua arah tanpa berhenti
+balkot,sejarah,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+braga,balkot,Jalan kaki,20,0,per orang,Simulasi dua arah tanpa berhenti
+geologi,sate,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+sate,pos,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
+geologi,pos,Jalan kaki,10,0,per orang,Simulasi dua arah tanpa berhenti
