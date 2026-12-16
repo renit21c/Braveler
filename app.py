@@ -8,9 +8,10 @@ from urllib.parse import quote_plus
 
 import streamlit as st
 
-from components.trips import render_trip, trip_form
+from components.trips import render_trip, revision_form, trip_form
+from core.adaptive import active_trip, recover_progress, trim_history
 from core.catalog import load_places, price_label, rupiah
-from core.chatbot import DEFAULT_MODEL, reply
+from core.chatbot import DEFAULT_MODEL, reply, trip_turn
 from core.retrieval import Index
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -144,7 +145,8 @@ else:
     if pending:
         with st.spinner("Menyiapkan jawaban…"):
             history.append(reply(pending, history, index, api_key, model))
-            del history[:-12]
+            trim_history(history)
+    active = active_trip(history)
     for i, turn in enumerate(history):
         with st.chat_message("user", avatar=":material/person:"):
             st.text(turn.question)
@@ -156,7 +158,19 @@ else:
             st.text(turn.answer)
             st.caption(turn.engine)
             if getattr(turn, "trip", None):
-                render_trip(turn.trip, places)
+                if turn.trip.tool in ("susun_itinerary", "revisi_itinerary") and turn.trip.stops and turn.trip is not active:
+                    with st.expander("Lihat jadwal sebelumnya"):
+                        render_trip(turn.trip, places)
+                else:
+                    render_trip(turn.trip, places)
+                if turn.trip is active:
+                    with st.container(horizontal=True, key="revise"):
+                        if st.button("Ubah itinerary", icon=":material/tune:"):
+                            revision_form(active, index)
+                        if active.completed < len(active.stops) and active.request.tipe != "indoor":
+                            st.button("Hujan · pilih indoor", icon=":material/rainy:", on_click=submit,
+                                      args=("Hujan, ganti tujuan berikutnya jadi indoor.",))
+                    st.caption("Bisa juga lewat chat, misalnya “Tujuan pertama selesai, bujet tinggal Rp50.000”.")
                 continue
             if turn.result.filters.budget is not None and turn.result.ids:
                 st.caption("Filter memakai harga masuk terendah untuk hari yang dipilih. Biaya tambahan belum dihitung.")
@@ -176,6 +190,15 @@ else:
             if turn.result.remaining and i == len(history) - 1:
                 st.button("Lihat lainnya", on_click=submit, args=("Lihat lainnya",))
 
+    recovery = recover_progress(history, index)
+    if recovery:
+        last_place = places[recovery.stops[recovery.completed - 1].key].name
+        st.info(f"Di pesan sebelumnya, kamu sudah selesai sampai {last_place}. "
+                f"Jadwal lama melewatkan progres ini. Batas selesai tetap {recovery.request.selesai} WIB.")
+        if st.button("Pulihkan progres", icon=":material/restore:"):
+            history.append(trip_turn(f"Pulihkan progres sampai {last_place}", recovery, index=index))
+            trim_history(history)
+            st.rerun()
     composer()
     with st.bottom:
         st.caption(f"{mode} · {len(places)} destinasi · Harga dan jam buka bisa berubah.")

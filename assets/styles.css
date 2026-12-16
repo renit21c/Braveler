@@ -84,6 +84,11 @@
 .trip-totals div:last-child {background:#e2ecff;color:#0a367f}
 .trip-totals b {display:block;font-size:clamp(17px,2vw,24px)}
 .trip-stop {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:600 17px Poppins,sans-serif;border-left:3px solid #ebb040;padding-left:10px}
+.trip-changes {background:#f0f5ff;border-left:3px solid #1551aa;padding:12px 16px;border-radius:0 12px 12px 0;color:#153870;font:400 13px/1.8 Poppins,sans-serif}
+.trip-changes b {display:block;font-size:15px}
+.trip-stop span:not(:empty) {font:500 11px Poppins,sans-serif;background:#e6efff;color:#10458e;border-radius:24px;padding:4px 10px}
+.trip-stop.done {border-color:#789bbc;color:#4d6584}
+.trip-stop.done span {background:#103c80;color:white}
 .trip-stop strong {color:#104ebd;font-size:15px}
 .st-key-nav button {padding:9px 16px}
 [data-testid="stChatMessage"] {border-radius:16px;padding:18px;gap:15px}

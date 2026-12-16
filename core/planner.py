@@ -61,6 +61,16 @@ class Trip:
     back_minutes: int = 0
     back_cost: int = 0
     issue: str = ""
+    completed: int = 0
+    resume_at: int = 0
+    excluded: tuple[str, ...] = ()
+    changes: tuple[str, ...] = ()
+    previous_total: int | None = None
+    pending_changes: tuple = ()
+
+    @property
+    def spent(self):
+        return sum(s.travel + s.tickets for s in self.stops[:self.completed])
 
     @property
     def tickets(self):
@@ -183,7 +193,7 @@ def ticket(p, req):
 
 
 def validate(req, index, tool):
-    planning = tool == "susun_itinerary"
+    planning = tool in {"susun_itinerary", "revisi_itinerary"}
     required = {"hari": "hari", "orang": "jumlah orang"}
     if planning:
         required.update(asal="titik awal", mulai="jam mulai", selesai="jam selesai",
@@ -211,7 +221,10 @@ def validate(req, index, tool):
     return ""
 
 
-def run_tool(tool, req, index):
+def run_tool(tool, req, index, *, prefix=(), resume_at=0, excluded=(), preferred=(),
+             fill=False, limit=4):
+    """Replan only the suffix. The original origin stays the return destination."""
+    done = {s.key for s in prefix}
     def error(msg):
         return Trip(tool, req, issue=msg)
 
@@ -225,6 +238,7 @@ def run_tool(tool, req, index):
     required = list(dict.fromkeys(location(n, index) for n in req.tujuan))
     if None in required:
         return error("Ada tujuan yang belum dikenali. Gunakan nama destinasi dari katalog.")
+    required = [key for key in required if key not in done]
     for key in required:
         if not windows(places[key], req.hari):
             return error(f"{places[key].name} tutup atau belum memiliki jadwal reguler pada {req.hari}. Pilih hari lain.")
@@ -241,24 +255,36 @@ def run_tool(tool, req, index):
     scores = dict(zip(index.ids, (index.matrix @ vec.T).toarray().ravel()))
     candidates = {}
     for k, p in places.items():
-        if required and k not in required:
+        if k in done or k in excluded:
+            continue
+        if required and not fill and k not in required:
             continue
         if area and p.region not in regions and area not in [normalize(a) for a in (p.area, *p.zone)]:
             continue
         if req.tipe and req.tipe != p.setting.lower():
             continue
-        if not required and (scores[k] == 0 and interests):
+        if k not in required and scores[k] == 0 and interests:
             continue
         slots = windows(p, req.hari)
         if slots:
             candidates[k] = (slots, ticket(p, req))
-    if not candidates or not set(required).issubset(candidates):
+    if not set(required).issubset(candidates) or (not candidates and limit):
         return error("Tidak ada kombinasi yang cocok dengan hari, kawasan dan minat itu. Coba ubah salah satunya.")
 
     # Bounded beam search. Keep several route orders, always reserving the return leg.
-    routes = [((), 0, 0.0, origin, start)]
+    start = max(start, resume_at, prefix[-1].end if prefix else 0)
+    spent = sum(s.travel + s.tickets for s in prefix)
+    last = prefix[-1].key if prefix else origin
+    if spent > req.total:
+        return error("Bujet lebih kecil dari biaya kunjungan yang sudah selesai.")
+    routes = [(prefix, spent, 0.0, last, start)]
     best = None
-    for _ in range(len(required) or 4):
+    if not limit and prefix:
+        back = transfer(last, origin, req, places) if req.kembali else (0, 0)
+        if not back or start + back[0] > deadline or spent + back[1] > req.total:
+            return error("Perjalanan pulang tidak muat dalam sisa waktu atau bujet.")
+        return Trip(tool, req, prefix, *back)
+    for step in range(len(required) if required and not fill else limit):
         options = []
         for stops, spent, score, last, now in routes:
             used = {s.key for s in stops}
@@ -279,14 +305,20 @@ def run_tool(tool, req, index):
                     if end <= closing and end + back[0] <= deadline:
                         stop = Stop(k, now, arrival, begin, end, leg[1], price)
                         rank = score + scores[k] * 100 - (begin - now) / 10
+                        if k in required:
+                            rank += 500
+                        if k in preferred:
+                            rank += 120 + (20 if preferred.index(k) == step else 0)
                         options.append((stops + (stop,), cost, rank, k, end))
                         break
         if not options:
             break
         options.sort(key=lambda r: (-r[2], r[1], r[4]))
         routes = options[:120 if required else 32]
-        best = routes[0]
-    if not best or (required and len(best[0]) != len(required)):
+        complete = next((r for r in routes if set(required).issubset(s.key for s in r[0])), None)
+        if complete:
+            best = complete
+    if not best:
         if req.moda == "jalan kaki":
             return error("Rute jalan kaki yang tercatat belum cocok dengan waktu dan bujet ini. Coba pusat kota atau moda lain.")
         return error("Belum ada jadwal yang muat dalam waktu dan bujet ini. Coba tambah waktu, naikkan bujet atau kurangi tujuan.")

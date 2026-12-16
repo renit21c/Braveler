@@ -1,9 +1,12 @@
 """Turn chat perjalanan menjadi panggilan fungsi dengan argumen tervalidasi."""
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from pydantic import ValidationError
 
+from core.adaptive import (REVISE, Revision, active_trip, local_times, parse_revision,
+                           pending_revision, revise, revision_intent, short_time)
 from core.planner import DAYS, HUBS, MODES, VISITORS, Request, Trip, run_tool
 from core.retrieval import normalize, phrase
 
@@ -28,15 +31,29 @@ FIELDS = {
 }
 
 
+CHANGES = {
+    **{k: FIELDS[k] for k in ("budget", "basis", "moda", "tipe", "selesai", "kembali")},
+    "selesai_kunjungan": "Jumlah kumulatif tempat yang sudah selesai dikunjungi",
+    "sekarang": "Jam lanjut HH:MM sesuai pesan",
+    "sisa": "True hanya bila nominal adalah uang yang tersisa",
+    "lewati": "Nomor tujuan yang dibatalkan, dihitung dari satu",
+    "tambah": "Nama destinasi baru yang diminta pengguna",
+}
+
+
 def schema(name):
     properties = {}
-    for field, description in FIELDS.items():
+    for field, description in (CHANGES if name == REVISE else FIELDS).items():
         if name == COST and field not in {"hari", "orang", "pengunjung", "tujuan"}:
             continue
-        kind = {"budget": "integer", "orang": "integer", "kembali": "boolean", "tujuan": "array"}
+        kind = {"budget": "integer", "orang": "integer", "kembali": "boolean", "tujuan": "array",
+                "lewati": "integer", "selesai_kunjungan": "integer", "sisa": "boolean"}
         properties[field] = {"type": kind.get(field, "string"), "description": description}
         if field == "tujuan":
             properties[field]["items"] = {"type": "string"}
+    if name == REVISE:
+        return {"name": name, "description": "Ubah hanya rencana berikutnya. Saat hujan pilih indoor.",
+                "parameters": {"type": "object", "properties": properties}}
     return {"name": name, "description": ("Susun jadwal wisata sehari dan rincian tiket serta transportasi."
             if name == PLAN else "Jumlahkan harga tiket destinasi untuk seluruh peserta tanpa perjalanan."),
             "parameters": {"type": "object", "properties": properties}}
@@ -44,7 +61,7 @@ def schema(name):
 
 def identify(question, previous):
     q = normalize(question)
-    if previous and previous.issue and not re.search(r"\b(batal|reset|lupakan|laptop|antrean|itinerary|hitung)\b", q):
+    if previous and previous.tool != REVISE and previous.issue and not re.search(r"\b(batal|reset|lupakan|laptop|antrean|itinerary|hitung)\b", q):
         return previous.tool
     if re.search(r"\b(itinerary|itinerari|jadwal perjalanan|rencana perjalanan|susun jadwal|day trip|trip sehari|rute wisata|jalan jalan|jalan seharian|jadwal wisata|rencana wisata|rencanakan|buatkan trip|buat trip)\b", q):
         return PLAN
@@ -83,7 +100,7 @@ def extract(question, index):
         unit = cash[2] or cash[4]
         fields["budget"] = int((cash[1] or cash[3]).replace(".", "")) * (
             1_000_000 if unit in {"juta", "jt"} else 1000 if unit else 1)
-    times = re.search(r"\b(\d{1,2})(?:[:.](\d\d))?\s*(?:[-–—]|sampai|s/d|hingga|sd)\s*(\d{1,2})(?:[:.](\d\d))?\b", question.lower())
+    times = re.search(r"\b(\d{1,2})(?:[:.](\d\d))?\s*(?:[-–—]|sampai|s/d|hingga|sd)\s*(\d{1,2})(?:[:.](\d\d))?\b", local_times(question))
     if times:
         fields.update(mulai=f"{times[1]}:{times[2] or '00'}", selesai=f"{times[3]}:{times[4] or '00'}")
     if re.search(r"\b(pulang|kembali|pp|bolak balik)\b", q):
@@ -135,8 +152,57 @@ Jangan isi tujuan dengan nama wilayah atau minat. Jangan buat jawaban teks."""
     return response.tool_calls[0]
 
 
+def execute_revision(question, active, index, client_factory, pending=None):
+    engine, failed = "Fungsi lokal", False
+    if not active:
+        return Trip(REVISE, Request(), issue="Buat itinerary dulu agar ada jadwal yang bisa diubah."), engine, failed
+    fields = extract(question, index)
+    changes = parse_revision(question, active, index, fields)
+    draft = dict(getattr(pending, "pending_changes", ()))
+    time = short_time(question)
+    if time:
+        target = "sekarang" if "sekarang" in draft and "selesai" not in draft else "selesai"
+        changes[target] = time.replace(".", ":") if ":" in time or "." in time else f"{int(time):02d}:00"
+    # A correction carries the rest of the pending request, never an unrelated edit.
+    if draft.keys() & changes.keys() & {"selesai", "sekarang", "budget", "lewati", "selesai_kunjungan", "tipe"}:
+        changes = {**draft, **changes}
+    if client_factory:
+        try:
+            context = {"urutan": [index.places[s.key].name for s in active.stops],
+                       "selesai_kunjungan": active.completed}
+            call = model_call(client_factory(), REVISE, question, context)
+            args = Revision.model_validate(call["args"]).model_dump(exclude_unset=True, exclude_none=True)
+            # Allow model interpretation of an explicit time or place, never invented values.
+            for field in ("selesai", "sekarang"):
+                if field in args and not ({"selesai", "sekarang"} & changes.keys()):
+                    stamp = args[field].replace(":", ".")
+                    if re.fullmatch(r"\d{1,2}\.\d\d", stamp) and stamp in question.replace(":", "."):
+                        changes[field] = args[field]
+            if args.get("tambah") in fields.get("tujuan", []) and "tambah" not in changes:
+                if args["tambah"] not in context["urutan"]:
+                    changes["tambah"] = args["tambah"]
+            engine = "Gemini · Function calling"
+        except Exception:
+            failed = True
+    try:
+        if not changes:
+            issue = "Bagian mana yang ingin diubah? Misalnya “lewati tujuan kedua” atau “bujet jadi Rp75.000”."
+            return Trip(REVISE, active.request, issue=issue), engine, failed
+        trip = revise(active, Revision.model_validate(changes), index)
+        if trip.issue:
+            trip = replace(trip, pending_changes=tuple(changes.items()))
+        return trip, engine, failed
+    except ValidationError:
+        issue = "Periksa nominal bujet dan nomor tujuan. Jadwal sebelumnya tetap tersimpan."
+        return Trip(REVISE, active.request, issue=issue), engine, failed
+
+
 def execute(question, history, index, client_factory=None):
     previous = getattr(history[-1], "trip", None) if history else None
+    active = active_trip(history)
+    pending = previous and previous.tool in (PLAN, COST) and previous.issue
+    if not pending and revision_intent(question, active):
+        return execute_revision(question, active, index, client_factory, pending_revision(history))
     tool = identify(question, previous)
     if not tool:
         return None

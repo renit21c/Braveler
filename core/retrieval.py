@@ -30,6 +30,7 @@ class Result:
     scores: tuple[float, ...] = ()
     generate: bool = False
     remaining: tuple[str, ...] = ()
+    clarify_nearby: bool = False
 
 
 def fare(place: Place, visitor: str, day="") -> int:
@@ -106,6 +107,28 @@ class Index:
         self.vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
         self.matrix = self.vectorizer.fit_transform(documents)
 
+    def nearby(self, q, old=Filters()):
+        """Collect an explicit area and ticket cap, one at a time if needed."""
+        regions, _ = scope(q)
+        area = next((p.area for p in self.places.values() if phrase(q, p.area)), "")
+        zone = next((z for z in sorted(self.zones) if phrase(q, z)), "")
+        if not (area or zone or regions):
+            area, zone, regions = old.area, old.zone, old.regions
+        cap = limit(q)
+        if cap is None:
+            cap = old.budget
+        category = next((c for c in ("museum", "taman", "heritage") if phrase(q, c)), old.category)
+        filters = replace(old, area=area, zone=zone, regions=regions, budget=cap, category=category)
+        missing = []
+        if not (area or zone or regions):
+            missing.append("Kamu di kawasan mana di Bandung Raya?")
+        if cap is None:
+            missing.append("Harga tiket maksimal berapa per orang?")
+        if missing:
+            return Result(" ".join(missing), filters=filters, clarify_nearby=True)
+        query = " ".join([category, area, zone, *regions, f"maksimal Rp{cap}"])
+        return self.retrieve(query)
+
     def retrieve(self, message, previous=None):
         q = normalize(message)
         old = previous.filters if previous else Filters()
@@ -115,6 +138,8 @@ class Index:
             batch = previous.remaining
             return Result("Ini pilihan berikutnya.", batch[:3], old, remaining=batch[3:])
         if re.search(r"\b(antre\w*|antri\w*|ramai|sekarang|hari ini|cuaca|macet|kuota|real time|terkini)\b", q):
+            if re.search(r"\b(?:antre|antri)\w*\b", q):
+                return Result("Aku tidak punya data antrean langsung. Cek kanal resmi pengelola sebelum berangkat.")
             return Result("Aku belum punya data langsung. Cek kanal pengelola untuk kondisi terkini.")
         if re.search(r"\b(itinerary|itinerari|rute|jadwal perjalanan|ongkos|transportasi)\b", q):
             return Result("Aku baru bisa membantu pencarian tempat, jam buka dan tiket. Coba “Museum gratis”.")
@@ -122,7 +147,11 @@ class Index:
             return Result("Aku khusus membantu wisata di Bandung Raya. Mau cari museum atau wisata alam?")
         if re.search(r"\b(dekat situ|dekat sini|sekitar sini|dekat sana|terdekat)\b", q) or (
                 phrase(q, "di sana") and (not previous or len(previous.ids) != 1)):
-            return Result("Titik awalmu di mana? Sebutkan kawasan di Bandung Raya supaya aku bisa menyaring pilihan.")
+            if not re.search(r"\b(?:murah|hemat|terjangkau)\b", q):
+                return Result("Titik awalmu di mana? Sebutkan kawasan di Bandung Raya supaya aku bisa menyaring pilihan.")
+            return self.nearby(q)
+        if previous and getattr(previous, "clarify_nearby", False):
+            return self.nearby(q, previous.filters)
         if re.search(r"\b(parkir|toilet|wifi|kursi roda|fasilitas|nomor telepon|hidden gem\w*)\b", q):
             return Result("Data itu belum tersedia di katalog. Cek langsung ke pengelola sebelum berangkat.")
         if q in ("halo", "hai", "hi", "pagi", "hello"):

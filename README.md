@@ -1,6 +1,6 @@
 # Braveler · Bandung Raya
 
-Tahap 1–4 proyek UAS Sains Data. Streamlit dan Python 3.12 menangani antarmuka, pencarian lokal dan memori percakapan. Gemini melalui LangChain menyusun jawaban ketika API key tersedia.
+Tahap 1–6 proyek UAS Sains Data. Streamlit dan Python 3.12 menangani antarmuka, pencarian lokal dan memori percakapan. Gemini melalui LangChain menyusun jawaban ketika API key tersedia.
 
 ## Menjalankan di Windows
 
@@ -49,7 +49,7 @@ Kolom `region` memuat kota/kabupaten dan `area` memuat kecamatan. `zone` merupak
 1. `core/catalog.py` memeriksa data CSV. `core/retrieval.py` membangun satu dokumen per tempat dari nama, kategori, lingkungan, area, deskripsi dan tag. Indeks TF-IDF memakai satu dan dua kata. Streamlit menyimpan indeks bersama berdasarkan isi katalog.
 2. Pertanyaan diproses dengan aturan bahasa Indonesia, termasuk nama tempat, nomor pilihan dan filter percakapan. Harga tiket per orang, area, kategori dan indoor/outdoor menyaring kandidat. Pencarian topik mengurutkan kandidat berdasarkan kemiripan kosinus TF-IDF. Jika hanya ada filter, urutan mengikuti data. Maksimal tiga kartu ditampilkan per pencarian. **Semua destinasi** menampilkan katalog lengkap tanpa meminta Gemini.
 3. `core/chatbot.py` mengirim kandidat dan konteks ke [LangChain](https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai) jika Gemini aktif. Pemeriksaan dasar menolak tautan, angka yang tidak dikenal dan nama destinasi lain. Pemeriksaan ini tidak menjamin semua kalimat akurat. Kartu dan sumber ditampilkan langsung dari CSV. Tanpa kunci, ringkasan jawaban memakai templat lokal.
-4. Sesi menyimpan maksimal 12 pasangan tanya jawab. Rerun tidak meminta ulang jawaban lama. **Chat baru** menghapus konteks sesi. Kosakata di luar indeks dapat terlewat. Pertanyaan ambigu bisa memerlukan klarifikasi. Revisi adaptif perjalanan dan kondisi real-time belum tersedia.
+4. Sesi menyimpan maksimal 12 pasangan tanya jawab. Rerun tidak meminta ulang jawaban lama. **Chat baru** menghapus konteks sesi. Kosakata di luar indeks dapat terlewat. Pertanyaan ambigu bisa memerlukan klarifikasi. Gunakan formulir **Ubah itinerary** untuk memperjelas revisi. Kondisi cuaca dan lalu lintas langsung belum tersedia.
 
 ## Itinerary dan kalkulator tiket
 
@@ -66,6 +66,21 @@ Braveler meminta data yang belum lengkap. Lanjutkan dengan detail tambahan atau 
 - Pilih hingga lima tujuan wajib, atau biarkan sistem merekomendasikan hingga empat. Jadwal harus muat dalam satu hari, termasuk waktu tunggu, sesi terpisah seperti di Museum KAA dan perjalanan pulang jika dipilih. Durasi istirahat dan makan belum dialokasikan. UPI akhir pekan dikecualikan karena butuh reservasi dengan biaya yang belum diketahui.
 - `hitung_anggaran` menjumlahkan tiket tujuan yang disebutkan untuk kelompok dengan satu kategori tarif. Contoh dua mahasiswa menghasilkan (Rp3.000 + Rp5.000) × 2 = Rp16.000. Untuk menghitung perjalanan termasuk transportasi gunakan itinerary. Keduanya memakai harga atas untuk rentang tiket dan harga minimum yang diketahui untuk tarif “mulai”.
 - **Rincian fungsi Python** menunjukkan nama fungsi, parameter, ID tujuan dan hasil. Label **Gemini · Function calling** menandai panggilan model. Label **Fungsi lokal** menandai formulir atau fallback.
+
+### Revisi perjalanan
+
+Setelah membuat itinerary, klik **Ubah itinerary** atau kirim pesan dalam sesi yang sama. Coba urutan berikut setelah contoh perjalanan Sabtu di atas.
+
+1. **Tujuan pertama sudah selesai, sekarang hujan. Ganti outdoor jadi indoor.** Braveler mengunci kunjungan pertama dan mencari alternatif di dalam ruangan untuk sisa perjalanan.
+2. **Kalau budget turun jadi Rp75.000?** Batas baru berlaku untuk seluruh perjalanan dengan basis bujet sebelumnya. Preferensi indoor, minat, hari, titik awal, jumlah peserta dan moda tetap berlaku.
+3. **Harus pulang jam 13.00.** Braveler menghitung ulang tujuan yang masih muat beserta perjalanan kembali. Bandingkan estimasi sebelum dan sesudah, tempat yang berubah dan sisa waktu.
+
+Gunakan **sisa bujet Rp50.000** untuk uang tersisa seluruh rombongan atau tambahkan **per orang**. Sebut **sekarang jam 11.30** atau **telat 30 menit** untuk menunda perjalanan berikutnya. **Lewati tujuan kedua** mengecualikan tujuan tersebut dari revisi berikutnya. Nomor selalu mengacu pada jadwal terakhir yang berhasil. **Chat baru** menghapus konteks.
+
+- `core/adaptive.py` menangani `revisi_itinerary`. Jika Gemini aktif, pemanggilan fungsi revisi memakai pesan baru, nama tujuan dalam urutan jadwal dan jumlah kunjungan selesai. Formulir menghitung langsung dengan Python.
+- Perjalanan mengikuti urutan jadwal. Pengguna mengonfirmasi progres dan melaporkan kondisi cuaca. Waktu, tiket dan ongkos kunjungan selesai tetap mengikuti estimasi sebelumnya. Jam lanjut paling awal adalah akhir kunjungan terakhir atau jam mulai jika belum berangkat. Tidak ada pelacakan GPS atau transaksi.
+- Tujuan yang masih cocok diprioritaskan. Jadwal aktif tetap disimpan dalam batas 12 pasangan pesan selama sesi berlangsung. Jika revisi gagal, Braveler mempertahankan jadwal terakhir dan mengingat perubahan yang belum berhasil untuk koreksi berikutnya. Misalnya, balas **maksudku jam 1 siang** untuk memperbaiki batas pulang. Ketik **gimana tadi?** atau **sisa bujet berapa?** untuk meminta penjelasan tanpa mengubah jadwal.
+- **Pulihkan progres** muncul jika jadwal sebelumnya melewatkan kunjungan yang sudah dikonfirmasi dan masih bisa dihitung ulang dari riwayat sesi. Tombol ini menambah versi jadwal baru dengan perhitungan lokal. Memuat ulang tab atau membuka sesi baru bisa menghapus riwayat.
 
 ### Asumsi simulasi transportasi
 
@@ -98,3 +113,25 @@ Biaya kendaraan pribadi adalah asumsi operasional, tidak mencakup sewa. Ketersed
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
+
+## Evaluasi UAS
+
+
+```powershell
+.\.venv\Scripts\python.exe evaluate.py
+.\.venv\Scripts\python.exe evaluate.py --save
+.\.venv\Scripts\python.exe evaluate.py --gemini --save
+```
+
+Perintah pertama menampilkan laporan lokal. Opsi `--save` memperbarui laporan untuk mode yang dipilih di folder `docs`. Opsi `--gemini` memakai kuota untuk skenario buatan. Riwayat chat Streamlit tidak dibaca. Status keluar bukan nol menandakan pemeriksaan gagal atau ada respons Gemini yang beralih ke mode lokal. Laporan membedakan keberhasilan fungsional dari ketersediaan API.
+
+## Menyiapkan deployment
+
+Jalankan `.\.venv\Scripts\python.exe package_release.py` untuk membuat `dist/Braveler-deploy.zip`. Paket ini berisi 25 file runtime dari daftar eksplisit dan tidak menyertakan riwayat, `.venv`, `.git`, rahasia, laporan atau tes. Untuk pengumpulan kode UAS, sertakan juga README, contoh konfigurasi, pengujian dan dokumentasi dari repositori.
+
+1. Ekstrak arsip di layanan yang menjalankan Python 3.12 dan mendukung WebSocket. Gunakan folder berisi `app.py` sebagai direktori kerja.
+2. Instal dengan `python -m pip install -r requirements.txt`. Layanan yang memakai Procfile dapat menjalankan entri `web` dengan variabel lingkungan `PORT`. Untuk host Streamlit gunakan `app.py` sebagai entry point.
+3. Biarkan kunci kosong untuk mode katalog. Jika menggunakan Gemini, atur `GEMINI_API_KEY` di pengaturan rahasia layanan dan batasi kuota sebelum membuka akses publik. Jangan menaruhnya di arsip atau kode.
+4. Uji halaman utama dan `/_stcore/health` tanpa login pengembang. Jalankan enam skenario dari sesi baru, periksa label mesin jawaban dan sumber, lalu cek lagi tautan dari perangkat lain sebelum penilaian.
+
+Arsip sudah diuji pada localhost dengan port dinamis. Belum ada deployment publik.
